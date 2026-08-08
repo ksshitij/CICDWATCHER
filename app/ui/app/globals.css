@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "@xyflow/react/dist/style.css";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: #0b0f17;
+  color: #e6edf6;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Pulse animation for the running node */
+@keyframes pulse-ring {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.node-pulse { animation: pulse-ring 1.1s infinite; }
+
+/* React Flow surface blends with the dark theme */
+.react-flow__renderer,
+.react-flow__pane {
+  background: transparent;
+}
+.react-flow__attribution { display: none; }

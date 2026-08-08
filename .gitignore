@@ -1,0 +1,36 @@
+# Environment & secrets
+.env
+*.env.local
+app/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Vector store
+.chroma/
+app/.chroma/
+
+# SQLite persistence + test DBs
+.data/
+*.db
+.test-*.db
+
+# Node / Next.js UI (match at any depth, e.g. app/ui/)
+**/node_modules/
+**/.next/
+**/out/
+**/.env.local
+next-env.d.ts
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

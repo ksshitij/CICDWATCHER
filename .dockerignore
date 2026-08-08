@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.data/
+.git/
+.gitignore
+Dockerfile
+docker-compose.yml
+node_modules/
+.next/
+app/ui/node_modules/
+app/ui/.next/
+.env

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Multi-Agent Code Review · Live Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f17; --panel: #131a26; --panel-2: #0f1521; --border: #223049;
+      --text: #e6edf6; --muted: #8ba0bd; --accent: #4f8cff;
+      --gray: #4b5563; --blue: #3b82f6; --green: #22c55e; --red: #ef4444; --yellow: #eab308;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    header { padding: 18px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+    header .spacer { flex: 1; }
+    .pill { font: 600 12px/1 var(--mono); padding: 6px 10px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
+    .pill b { color: var(--text); font-weight: 700; }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    input { background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 10px; border-radius: 8px; font: 500 13px var(--mono); width: 130px; }
+    button { background: var(--accent); color: #fff; border: 0; padding: 9px 14px;
+      border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+    button.secondary { background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    main { padding: 24px; display: grid; gap: 20px; max-width: 1200px; margin: 0 auto; }
+    .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .12em;
+      color: var(--muted); margin: 0 0 12px; font-weight: 700; }
+
+    /* DAG */
+    .dag { display: flex; align-items: stretch; gap: 0; overflow-x: auto; padding-bottom: 4px; }
+    .node { min-width: 168px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; position: relative; transition: border-color .3s, box-shadow .3s; }
+    .node .name { font-weight: 650; font-size: 13px; margin-bottom: 8px; }
+    .node .state { font: 600 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em;
+      display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); display: inline-block; }
+    .node .msg { color: var(--muted); font-size: 11px; margin-top: 8px; min-height: 14px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .arrow { align-self: center; color: var(--border); font-size: 22px; padding: 0 6px; flex: 0 0 auto; }
+
+    .node[data-status="running"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue), 0 0 24px -6px var(--blue); }
+    .node[data-status="running"] .dot { background: var(--blue); animation: pulse 1.1s infinite; }
+    .node[data-status="completed"] { border-color: var(--green); }
+    .node[data-status="completed"] .dot { background: var(--green); }
+    .node[data-status="failed"] { border-color: var(--red); }
+    .node[data-status="failed"] .dot { background: var(--red); }
+    .node[data-status="skipped"] .dot { background: var(--gray); }
+    .node[data-status="human_review"] { border-color: var(--yellow); }
+    .node[data-status="human_review"] .dot { background: var(--yellow); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+    .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    #log { font: 500 12px/1.55 var(--mono); max-height: 340px; overflow-y: auto; }
+    .logline { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.03); color: var(--muted); }
+    .logline b { color: var(--text); }
+    .logline .t { color: #55688a; }
+    .metric { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .metric:last-child { border-bottom: 0; }
+    .metric .k { color: var(--muted); font-size: 13px; }
+    .metric .v { font: 700 15px var(--mono); }
+
+    /* HITL approval panel */
+    .hitl { border-color: var(--yellow); box-shadow: 0 0 0 1px rgba(234,179,8,.4); }
+    .hitl-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    button.danger { background: var(--red); }
+    .finding { display: flex; gap: 10px; align-items: flex-start; padding: 10px;
+      border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; background: var(--panel-2); }
+    .finding input { width: auto; margin-top: 3px; }
+    .finding .sev { font: 700 10px/1 var(--mono); padding: 3px 6px; border-radius: 5px;
+      text-transform: uppercase; flex: 0 0 auto; }
+    .sev.critical { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .sev.high { background: rgba(234,179,8,.2); color: #fde047; }
+    .sev.medium { background: rgba(59,130,246,.2); color: #93c5fd; }
+    .sev.low, .sev.info { background: rgba(139,148,158,.2); color: var(--muted); }
+    .finding .fbody { flex: 1; min-width: 0; }
+    .finding .ftitle { font-size: 13px; font-weight: 600; }
+    .finding .floc { font: 500 11px var(--mono); color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🤖 Multi-Agent Code Review</h1>
+    <span class="pill">PR <b id="pr-label">—</b></span>
+    <span class="pill">Status <b id="status-label">IDLE</b></span>
+    <span class="pill">Cost <b id="cost-label">$0.000</b></span>
+    <span class="pill">Tokens <b id="tokens-label">0</b></span>
+    <div class="spacer"></div>
+    <div class="controls">
+      <input id="pr-input" placeholder="pr id" />
+      <button class="secondary" id="connect-btn">Connect</button>
+      <button id="simulate-btn">Run Simulation</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <p class="section-title">Agent Workflow Tracker</p>
+      <div class="dag" id="dag"></div>
+    </section>
+
+    <section class="panel hitl" id="hitl-panel" style="display:none">
+      <p class="section-title" style="color:var(--yellow)">⏸ Human-in-the-Loop Approval Required</p>
+      <p id="hitl-msg" style="margin:0 0 12px; color:var(--muted); font-size:13px"></p>
+      <div id="hitl-findings"></div>
+      <div class="hitl-actions">
+        <button id="hitl-approve">✓ Approve All</button>
+        <button id="hitl-override" class="secondary">⇄ Override (post selected)</button>
+        <button id="hitl-reject" class="danger">✕ Reject</button>
+      </div>
+    </section>
+
+    <div class="grid2">
+      <section class="panel">
+        <p class="section-title">Active Execution Log (Server-Sent Events)</p>
+        <div id="log"></div>
+      </section>
+      <section class="panel">
+        <p class="section-title">Langfuse Live Metrics</p>
+        <div class="metric"><span class="k">Total Tokens</span><span class="v" id="m-tokens">0</span></div>
+        <div class="metric"><span class="k">Total Cost</span><span class="v" id="m-cost">$0.000000</span></div>
+        <div class="metric"><span class="k">Active Model</span><span class="v" id="m-model" style="font-size:12px">—</span></div>
+        <div class="metric"><span class="k">Events</span><span class="v" id="m-events">0</span></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const STAGES = [
+      ["webhook_ingest", "Webhook Ingest"],
+      ["triage", "Triage Agent"],
+      ["code_reviewer", "Code Review"],
+      ["security", "Security Agent"],
+      ["summarizer", "PR Summarizer"],
+      ["synthesizer", "Synthesizer"],
+      ["approval", "Approval Gate"],
+    ];
+    const dagEl = document.getElementById("dag");
+    const nodes = {};
+    function buildDag() {
+      dagEl.innerHTML = "";
+      STAGES.forEach(([key, label], i) => {
+        const node = document.createElement("div");
+        node.className = "node";
+        node.dataset.status = "pending";
+        node.innerHTML = `<div class="name">${label}</div>
+          <div class="state"><span class="dot"></span><span class="txt">PENDING</span></div>
+          <div class="msg"></div>`;
+        dagEl.appendChild(node);
+        nodes[key] = node;
+        if (i < STAGES.length - 1) {
+          const a = document.createElement("div");
+          a.className = "arrow"; a.textContent = "→";
+          dagEl.appendChild(a);
+        }
+      });
+    }
+    buildDag();
+
+    let source = null, eventCount = 0;
+    const $ = (id) => document.getElementById(id);
+
+    // Escape untrusted text before it is interpolated into innerHTML (SSE
+    // messages and findings carry PR titles/diffs that may contain HTML).
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      })[c]);
+    }
+
+    function log(ev) {
+      const line = document.createElement("div");
+      line.className = "logline";
+      const time = new Date(ev.timestamp * 1000).toLocaleTimeString();
+      const label = ev.stage.replace(/_/g, " ");
+      const msg = ev.message && ev.message.length > 140 ? ev.message.slice(0, 140) + "…" : ev.message;
+      line.innerHTML = `<span class="t">${esc(time)}</span> <b>${esc(label)}</b> · ${esc(ev.status)}` +
+        (msg ? ` — ${esc(msg)}` : "") +
+        (ev.total_tokens ? ` <span class="t">[${ev.total_tokens} tok · $${ev.cost_usd.toFixed(6)}]</span>` : "");
+      const box = $("log");
+      box.prepend(line);
+    }
+
+    let currentPr = null;
+
+    async function showApproval(prId, msg) {
+      $("hitl-msg").textContent = msg || "Review paused for lead sign-off.";
+      const box = $("hitl-findings");
+      box.innerHTML = "";
+      try {
+        const res = await fetch(`/api/v1/review/${encodeURIComponent(prId)}/pending`);
+        if (res.ok) {
+          const data = await res.json();
+          (data.findings || []).forEach((f, i) => {
+            const row = document.createElement("div");
+            row.className = "finding";
+            row.innerHTML = `<input type="checkbox" data-i="${i}" checked />
+              <span class="sev ${esc(f.severity)}">${esc(f.severity)}</span>
+              <div class="fbody"><div class="ftitle">${esc(f.title)}</div>
+              <div class="floc">${esc(f.file_path)}:${esc(f.line_start)}-${esc(f.line_end)} · ${esc(f.issue_type)} · conf ${esc(f.confidence_score)}</div></div>`;
+            row.querySelector("input")._finding = f;
+            box.appendChild(row);
+          });
+        }
+      } catch (e) { /* panel still usable for approve/reject */ }
+      $("hitl-panel").style.display = "block";
+    }
+    function hideApproval() { $("hitl-panel").style.display = "none"; }
+
+    async function decide(decision, findings) {
+      if (!currentPr) return;
+      const body = { decision };
+      if (findings) body.findings = findings;
+      await fetch(`/api/v1/review/${encodeURIComponent(currentPr)}/decision`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      hideApproval();
+    }
+    $("hitl-approve").onclick = () => decide("approve");
+    $("hitl-reject").onclick = () => decide("reject");
+    $("hitl-override").onclick = () => {
+      const selected = [...document.querySelectorAll("#hitl-findings input:checked")].map(el => el._finding);
+      decide("override", selected);
+    };
+
+    function apply(ev) {
+      eventCount++;
+      const node = nodes[ev.stage];
+      if (node) {
+        node.dataset.status = ev.status;
+        node.querySelector(".txt").textContent = ev.status.toUpperCase();
+        if (ev.message) node.querySelector(".msg").textContent = ev.message;
+      }
+      if (ev.stage === "approval") {
+        if (ev.status === "human_review") { showApproval(ev.pr_id, ev.message); }
+        else { hideApproval(); }
+      }
+      $("cost-label").textContent = "$" + ev.cumulative_cost_usd.toFixed(3);
+      $("tokens-label").textContent = ev.cumulative_tokens.toLocaleString();
+      $("m-tokens").textContent = ev.cumulative_tokens.toLocaleString();
+      $("m-cost").textContent = "$" + ev.cumulative_cost_usd.toFixed(6);
+      $("m-events").textContent = eventCount;
+      if (ev.model) $("m-model").textContent = ev.model;
+      if (ev.stage === "pipeline" && ev.status === "done") {
+        $("status-label").textContent = "COMPLETE";
+      } else if (ev.status === "running") {
+        $("status-label").textContent = "AGENTS RUNNING";
+      } else if (ev.status === "failed") {
+        $("status-label").textContent = "FAILED";
+      }
+      log(ev);
+    }
+
+    function connect(prId) {
+      if (source) source.close();
+      buildDag();
+      hideApproval();
+      eventCount = 0;
+      currentPr = prId;
+      $("pr-label").textContent = prId;
+      $("status-label").textContent = "CONNECTING";
+      $("pr-input").value = prId;
+      source = new EventSource(`/api/v1/stream/pr/${encodeURIComponent(prId)}`);
+      source.addEventListener("agent_update", (e) => {
+        const ev = JSON.parse(e.data);
+        apply(ev);
+        if (ev.terminal) source.close();
+      });
+      source.onerror = () => { $("status-label").textContent = "DISCONNECTED"; };
+    }
+
+    $("connect-btn").onclick = () => {
+      const v = $("pr-input").value.trim();
+      if (v) connect(v);
+    };
+    $("simulate-btn").onclick = async () => {
+      $("simulate-btn").disabled = true;
+      try {
+        const res = await fetch("/api/v1/review/simulate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        connect(data.pr_id);
+      } catch (err) {
+        $("status-label").textContent = "SIMULATE FAILED";
+      } finally {
+        $("simulate-btn").disabled = false;
+      }
+    };
+
+    // Auto-connect if ?pr=<id> is present.
+    const urlPr = new URLSearchParams(location.search).get("pr");
+    if (urlPr) connect(urlPr);
+  </script>
+</body>
+</html>
